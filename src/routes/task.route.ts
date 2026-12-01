@@ -3,12 +3,126 @@ import { authenticate } from '@/middlewares/auth.middleware.js';
 import { validate } from '@/middlewares/validate.middleware.js';
 import { requireProjectAccess } from '@/middlewares/project-access.middleware.js';
 import { requireTaskAccess } from '@/middlewares/task-access.middleware.js';
-import { createTaskSchema, updateTaskSchema, moveTaskSchema, queryTaskSchema } from '@/dtos/task.dto.js';
+import {
+    createTaskSchema,
+    createSubtaskSchema,
+    demoteTaskSchema,
+    updateTaskSchema,
+    moveTaskSchema,
+    queryTaskSchema,
+} from '@/dtos/task.dto.js';
 import * as ctrl from '@/controllers/task.controller.js';
 import { WorkspaceRole } from '@/generated/prisma/browser.js';
 
 const router = Router();
 router.use(authenticate);
+
+/**
+ * @swagger
+ * /tasks/{taskId}/subtasks:
+ *   post:
+ *     summary: Tạo subtask
+ *     description: Tạo subtask với status mặc định kế thừa từ task cha.
+ *     tags: [Tasks]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [title]
+ *             properties:
+ *               title: { type: string, maxLength: 500 }
+ *               statusId: { type: string, format: uuid }
+ *               priority: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT] }
+ *               dueDate: { type: string, format: date-time, nullable: true }
+ *     responses:
+ *       201: { description: Subtask được tạo }
+ *       400: { description: Không thể tạo subtask nhiều cấp hoặc status không hợp lệ }
+ *       403: { description: VIEWER không được tạo subtask }
+ */
+router.post(
+    '/tasks/:taskId/subtasks',
+    requireTaskAccess(WorkspaceRole.OWNER, WorkspaceRole.ADMIN, WorkspaceRole.MEMBER),
+    validate(createSubtaskSchema),
+    ctrl.createSubtask,
+);
+
+/**
+ * @swagger
+ * /tasks/{taskId}/subtasks:
+ *   get:
+ *     summary: Liệt kê subtasks
+ *     tags: [Tasks]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Danh sách subtasks, sắp xếp theo position }
+ */
+router.get('/tasks/:taskId/subtasks', requireTaskAccess(), ctrl.listSubtasks);
+
+/**
+ * @swagger
+ * /tasks/{taskId}/promote:
+ *   post:
+ *     summary: Promote subtask thành task cha
+ *     description: Chỉ OWNER/ADMIN hoặc creator của task cha được phép.
+ *     tags: [Tasks]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Task đã được promote }
+ *       403: { description: Không có quyền thay đổi quan hệ task }
+ */
+router.post('/tasks/:taskId/promote', requireTaskAccess(), ctrl.promoteSubtask);
+
+/**
+ * @swagger
+ * /tasks/{taskId}/demote:
+ *   post:
+ *     summary: Demote task thành subtask
+ *     description: Chỉ OWNER/ADMIN hoặc creator của task cha được phép.
+ *     tags: [Tasks]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [parentId]
+ *             properties:
+ *               parentId: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Task đã được demote }
+ *       400: { description: Quan hệ subtask không hợp lệ }
+ *       403: { description: Không có quyền thay đổi quan hệ task }
+ */
+router.post(
+    '/tasks/:taskId/demote',
+    requireTaskAccess(),
+    validate(demoteTaskSchema),
+    ctrl.demoteTask,
+);
 
 // ============ Board (kanban view) ============
 /**

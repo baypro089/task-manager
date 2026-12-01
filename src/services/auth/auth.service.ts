@@ -40,7 +40,7 @@ export class AuthService {
     /**
      * Đăng ký: 
      */
-    async register(dto: RegisterDto){
+    async register(dto: RegisterDto) {
         const existingUser = await userRepository.findByEmail(dto.email);
         if (existingUser) throw new Error('Email already in use');
 
@@ -100,21 +100,27 @@ export class AuthService {
     /**
      * Logout: blacklist access token hiện tại + revoke refresh token.
      */
-    async logout(accessToken: string, refreshToken?: string) {
+    async logout(params: {
+        accessTokenJti: string;
+        accessTokenExp: number;   // Unix timestamp (giây)
+        refreshToken?: string;
+    }) {
+        const { accessTokenJti, accessTokenExp, refreshToken } = params;
         // Blacklist access token
-        const payload = verifyToken(accessToken);
-        const expiresIn = (payload as any).exp - Math.floor(Date.now() / 1000);
-        if (expiresIn > 0) {
-            await tokenBlacklistService.blacklist(payload.jti, expiresIn);
+        const ttl = accessTokenExp - Math.floor(Date.now() / 1000);
+        if (ttl > 0) {
+            await tokenBlacklistService.blacklist(accessTokenJti, ttl);
         }
 
         // Revoke refresh token nếu có
         if (refreshToken) {
             try {
                 const refreshPayload = verifyToken(refreshToken);
-                await refreshTokenService.revoke(refreshPayload.jti);
+                if (refreshPayload.type === 'refresh') {
+                    await refreshTokenService.revoke(refreshPayload.jti);
+                }
             } catch {
-                // Refresh token đã hết hạn hoặc invalid → bỏ qua
+                // Refresh token invalid/hết hạn → bỏ qua (vẫn coi là logout thành công)
             }
         }
     }

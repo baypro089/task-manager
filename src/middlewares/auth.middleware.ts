@@ -22,7 +22,11 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
             return;
         }
 
-        (req as Request & { user: { id: string } }).user = { id: payload.sub };
+        req.user = {
+            id: payload.sub,
+            jti: payload.jti,
+            exp: (payload as any).exp
+        };
         next();
     } catch {
         res.status(401).json({ success: false, message: 'Invalid token' });

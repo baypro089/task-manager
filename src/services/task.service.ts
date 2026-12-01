@@ -1,9 +1,11 @@
 import { WorkspaceRole, type TaskPriority } from '@/generated/prisma/client.js';
 import type { ITaskRepository } from '@/repositories/interfaces/task.interface.repository.js';
 import type { IProjectRepository } from '@/repositories/interfaces/project.interface.repository.js';
-import type { IWorkspaceRepository } from '@/repositories/interfaces/workspace.repository.interface.js';
+import type { IWorkspaceRepository } from '@/repositories/interfaces/workspace.interface.repository.js';
 import type {
     CreateTaskDto,
+    CreateSubtaskDto,
+    DemoteTaskDto,
     UpdateTaskDto,
     MoveTaskDto,
     QueryTaskDto
@@ -11,6 +13,7 @@ import type {
 import type {
     TaskCardResponse,
     TaskDetailResponse,
+    SubtaskResponse,
     BoardResponse,
 } from '@/responses/task.response.js';
 import { TaskMapper } from '@/mappers/task.mapper.js';
@@ -26,6 +29,11 @@ import {
 } from '@/utils/position.js';
 import { cacheService } from './cache.service.js';
 import { CACHE_KEYS_TASK, CACHE_TTL_TASK } from '@/configuration/cache.js';
+import type { PageResult } from '@/types/page.type.js';
+import { ActivityAction } from '@/constants/activity-action.constant.js';
+import { trackActivity } from '@/utils/activity-tracker.js';
+import { NotificationType } from '@/generated/prisma/client.js';
+import { trackNotification } from '@/utils/notification-tracker.js';
 
 /**
 
@@ -69,15 +77,23 @@ export class TaskService {
         }
 
         // Validate parentId nếu có subtask
+        const parent = dto.parentId ? await this.taskRepo.findById(dto.parentId) : null;
         if (dto.parentId) {
-            const parent = await this.taskRepo.findById(dto.parentId);
             if (!parent || parent.projectId !== projectId) {
                 throw new BadRequestError('Parent task not found in this project');
+            }
+            if (parent.parentId !== null) {
+                throw new BadRequestError('Cannot create a subtask of a subtask');
             }
         }
 
         // Tính position cuối cột
-        const siblings = await this.taskRepo.findSiblingsInColumn(projectId, dto.statusId, '');
+        const siblings = await this.taskRepo.findSiblingsInColumn(
+            projectId,
+            dto.statusId,
+            undefined,
+            dto.parentId ?? null,
+        );
         const lastPos = siblings.length > 0 ? siblings[siblings.length - 1]!.position : null;
         const position = calculatePosition(lastPos, null);
 
@@ -93,9 +109,171 @@ export class TaskService {
             createdById: userId,
         });
 
-        await this.invalidateBoard(projectId);
+        // Track activity log
+        await trackActivity({
+            taskId: task.id,
+            actorId: userId,
+            action: ActivityAction.TASK_CREATED,
+            metadata: { title: task.title, statusName: status.name },
+        });
+        if (parent) {
+            await trackActivity({
+                taskId: parent.id,
+                actorId: userId,
+                action: ActivityAction.SUBTASK_CREATED,
+                metadata: { subtaskId: task.id, subtaskTitle: task.title },
+            });
+        }
+
+        if (parent) {
+            await this.invalidateTask(parent.id, projectId);
+        } else {
+            await this.invalidateBoard(projectId);
+        }
         const full = await this.taskRepo.findByIdWithRelations(task.id);
         return TaskMapper.toCardFromRelations(full!);
+    }
+
+    async createSubtask(
+        parentId: string,
+        userId: string,
+        dto: CreateSubtaskDto,
+    ): Promise<SubtaskResponse> {
+        const parent = await this.taskRepo.findById(parentId);
+        if (!parent) throw new NotFoundError('Task not found');
+        if (parent.parentId !== null) {
+            throw new BadRequestError('Cannot create a subtask of a subtask');
+        }
+
+        const statusId = dto.statusId ?? parent.statusId;
+        const status = await this.projectRepository.findStatusById(statusId);
+        if (!status || status.projectId !== parent.projectId) {
+            throw new BadRequestError('Status does not belong to this project');
+        }
+
+        const siblings = await this.taskRepo.findSiblingsInColumn(
+            parent.projectId,
+            statusId,
+            undefined,
+            parentId,
+        );
+        const lastPosition = siblings.length > 0 ? siblings[siblings.length - 1]!.position : null;
+        const task = await this.taskRepo.create({
+            projectId: parent.projectId,
+            statusId,
+            parentId,
+            title: dto.title,
+            priority: dto.priority as TaskPriority,
+            dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+            position: calculatePosition(lastPosition, null),
+            createdById: userId,
+        });
+
+        await trackActivity({
+            taskId: parentId,
+            actorId: userId,
+            action: ActivityAction.SUBTASK_CREATED,
+            metadata: { subtaskId: task.id, subtaskTitle: task.title },
+        });
+
+        await this.invalidateTask(parentId, parent.projectId);
+        const created = await this.taskRepo.findByIdWithRelations(task.id);
+        return {
+            ...TaskMapper.toCardFromRelations(created!),
+            parentId,
+        };
+    }
+
+    async listSubtasks(parentId: string): Promise<TaskCardResponse[]> {
+        const parent = await this.taskRepo.findById(parentId);
+        if (!parent) throw new NotFoundError('Task not found');
+        return TaskMapper.toCardList(await this.taskRepo.findSubtasks(parentId));
+    }
+
+    async promoteSubtask(taskId: string, userId: string): Promise<TaskDetailResponse> {
+        const task = await this.taskRepo.findByIdWithRelations(taskId);
+        if (!task) throw new NotFoundError('Task not found');
+        if (!task.parentId) throw new BadRequestError('Task is not a subtask');
+
+        const parent = await this.taskRepo.findById(task.parentId);
+        if (!parent) throw new NotFoundError('Parent task not found');
+        const member = await this.workspaceRepository.findMember(task.project.workspaceId, userId);
+        if (!member) throw new NotFoundError('Task not found');
+        this.ensureSubtaskStructurePermission(member.role, userId, parent.createdById);
+
+        const siblings = await this.taskRepo.findSiblingsInColumn(
+            task.projectId,
+            task.statusId,
+            taskId,
+        );
+        const lastPosition = siblings.length > 0 ? siblings[siblings.length - 1]!.position : null;
+        await this.taskRepo.update(taskId, {
+            parentId: null,
+            position: calculatePosition(lastPosition, null),
+        });
+
+        await trackActivity({
+            taskId,
+            actorId: userId,
+            action: ActivityAction.TASK_UPDATED,
+            metadata: { fields: ['parentId'] },
+        });
+        await this.invalidateTaskStructure([taskId, parent.id], task.projectId);
+
+        const updated = await this.taskRepo.findByIdWithRelations(taskId);
+        return TaskMapper.toDetail(updated!);
+    }
+
+    async demoteTask(
+        taskId: string,
+        userId: string,
+        dto: DemoteTaskDto,
+    ): Promise<TaskDetailResponse> {
+        const task = await this.taskRepo.findByIdWithRelations(taskId);
+        if (!task) throw new NotFoundError('Task not found');
+        if (task.parentId) throw new BadRequestError('Task is already a subtask');
+        if ((await this.taskRepo.findSubtasks(taskId)).length > 0) {
+            throw new BadRequestError('A task with subtasks cannot be demoted');
+        }
+
+        const parent = await this.taskRepo.findById(dto.parentId);
+        if (!parent) throw new NotFoundError('Parent task not found');
+        if (parent.id === task.id) {
+            throw new BadRequestError('A task cannot be its own parent');
+        }
+        if (parent.projectId !== task.projectId) {
+            throw new BadRequestError('Parent task must belong to the same project');
+        }
+        if (parent.parentId !== null) {
+            throw new BadRequestError('Cannot create a subtask of a subtask');
+        }
+
+        const member = await this.workspaceRepository.findMember(task.project.workspaceId, userId);
+        if (!member) throw new NotFoundError('Task not found');
+        this.ensureSubtaskStructurePermission(member.role, userId, parent.createdById);
+
+        const siblings = await this.taskRepo.findSiblingsInColumn(
+            task.projectId,
+            task.statusId,
+            taskId,
+            parent.id,
+        );
+        const lastPosition = siblings.length > 0 ? siblings[siblings.length - 1]!.position : null;
+        await this.taskRepo.update(taskId, {
+            parentId: parent.id,
+            position: calculatePosition(lastPosition, null),
+        });
+
+        await trackActivity({
+            taskId,
+            actorId: userId,
+            action: ActivityAction.TASK_UPDATED,
+            metadata: { fields: ['parentId'] },
+        });
+        await this.invalidateTaskStructure([taskId, parent.id], task.projectId);
+
+        const updated = await this.taskRepo.findByIdWithRelations(taskId);
+        return TaskMapper.toDetail(updated!);
     }
 
     async getBoard(projectId: string): Promise<BoardResponse> {
@@ -149,6 +327,17 @@ export class TaskService {
             dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
         });
 
+        // Track activity log: liệt kê các field đã thay đổi
+        const changedFields = Object.keys(dto);
+        if (changedFields.length > 0) {
+            await trackActivity({
+                taskId,
+                actorId: userId,
+                action: ActivityAction.TASK_UPDATED,
+                metadata: { fields: changedFields },
+            });
+        }
+
         await this.invalidateTask(taskId, task.projectId);
         // Trả lại task đã update (query lại để có relations mới)
         const updated = await this.taskRepo.findByIdWithRelations(taskId);
@@ -181,9 +370,15 @@ export class TaskService {
         if (!targetStatus || targetStatus.projectId !== projectId) {
             throw new BadRequestError('Target status does not belong to this project');
         }
+        const oldStatus = await this.projectRepository.findStatusById(task.statusId);
 
         // Lấy position của prev/next
-        const siblings = await this.taskRepo.findSiblingsInColumn(projectId, dto.statusId, taskId);
+        const siblings = await this.taskRepo.findSiblingsInColumn(
+            projectId,
+            dto.statusId,
+            taskId,
+            task.parentId,
+        );
         const byId = new Map(siblings.map((s) => [s.id, s.position]));
 
         const prevPos = dto.prevTaskId ? byId.get(dto.prevTaskId) ?? null : null;
@@ -225,6 +420,46 @@ export class TaskService {
             completedAt,
         });
 
+        // Track activity log
+        await trackActivity({
+            taskId,
+            actorId: userId,
+            action: ActivityAction.TASK_MOVED,
+            metadata: {
+                fromStatusId: oldStatus!.id,
+                fromStatusName: oldStatus!.name,
+                toStatusId: targetStatus.id,
+                toStatusName: targetStatus.name,
+            },
+        });
+
+        // Track activity log: nếu chuyển sang cột done → TASK_COMPLETED, ngược lại → TASK_REOPENED
+        if (targetStatus.isDone && !task.completedAt) {
+            await trackActivity({
+                taskId, actorId: userId,
+                action: ActivityAction.TASK_COMPLETED,
+                metadata: { statusName: targetStatus.name },
+            });
+            if (task.createdById !== userId) {
+                await trackNotification({
+                    userId: task.createdById,
+                    type: NotificationType.TASK_COMPLETED,
+                    taskId,
+                    projectId,
+                    metadata: {
+                        actorName: 'Một người dùng',
+                        taskTitle: task.title,
+                    },
+                });
+            }
+        } else if (!targetStatus.isDone && task.completedAt) {
+            await trackActivity({
+                taskId, actorId: userId,
+                action: ActivityAction.TASK_REOPENED,
+                metadata: { statusName: targetStatus.name },
+            });
+        }
+
         await this.invalidateTask(taskId, projectId);
         const updated = await this.taskRepo.findByIdWithRelations(taskId);
         return TaskMapper.toCardFromRelations(updated!);
@@ -245,7 +480,19 @@ export class TaskService {
         if (!canDelete) throw new ForbiddenError('You cannot delete this task');
 
         await this.taskRepo.softDelete(taskId);
-        await this.invalidateTask(taskId, task.projectId);
+
+        // Track activity log
+        await trackActivity({
+            taskId,
+            actorId: userId,
+            action: ActivityAction.TASK_DELETED,
+            metadata: { title: task.title },
+        });
+
+        await this.invalidateTaskStructure(
+            [taskId, ...(task.parentId ? [task.parentId] : [])],
+            task.projectId,
+        );
     }
 
     async listTasks(
@@ -283,14 +530,31 @@ export class TaskService {
     }
 
     private async invalidateTask(taskId: string, projectId: string): Promise<void> {
+        await this.invalidateTaskStructure([taskId], projectId);
+    }
+
+    private async invalidateTaskStructure(taskIds: string[], projectId: string): Promise<void> {
         await Promise.all([
-            cacheService.del(CACHE_KEYS_TASK.detail(taskId)),
+            ...taskIds.map((taskId) => cacheService.del(CACHE_KEYS_TASK.detail(taskId))),
             cacheService.del(CACHE_KEYS_TASK.board(projectId)),
             cacheService.bumpVersion(CACHE_KEYS_TASK.listVersion(projectId)),
         ]);
     }
+
+    private ensureSubtaskStructurePermission(
+        memberRole: string,
+        userId: string,
+        parentCreatorId: string,
+    ): void {
+        if (
+            memberRole !== WorkspaceRole.OWNER &&
+            memberRole !== WorkspaceRole.ADMIN &&
+            userId !== parentCreatorId
+        ) {
+            throw new ForbiddenError('You cannot change this task hierarchy');
+        }
+    }
 }
 
 import { taskRepository, projectRepository, workspaceRepository } from '@/repositories/index.js';
-import type { PageResult } from '@/types/page.type.js';
 export const taskService = new TaskService(taskRepository, projectRepository, workspaceRepository);

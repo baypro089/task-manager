@@ -1,5 +1,4 @@
-// src/config/prisma.ts
-import { PrismaClient } from '../generated/prisma/client.js';  // ⚠️ chú ý đường dẫn
+import { PrismaClient } from '../generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from './env.js';
 

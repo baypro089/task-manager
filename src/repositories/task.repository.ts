@@ -21,10 +21,23 @@ export class TaskRepository implements ITaskRepository {
                     include: { user: { select: { id: true, displayName: true, avatarUrl: true } } },
                 },
                 labels: { include: { label: { select: { id: true, name: true, color: true } } } },
-                _count: { select: { subtasks: true, comments: true } },
-                project: { select: { workspaceId: true } }, 
+                _count: {
+                    select: {
+                        subtasks: { where: { deletedAt: null } },
+                        comments: true,
+                    },
+                },
+                project: { select: { workspaceId: true } },
             },
         }) as Promise<TaskWithRelations | null>;
+    }
+
+    async findSubtasks(parentId: string): Promise<TaskWithAssigneeCount[]> {
+        return prisma.task.findMany({
+            where: { parentId, deletedAt: null },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+            include: TASK_COUNT_INCLUDE,
+        });
     }
 
     async findBoard(projectId: string): Promise<TaskWithAssigneeCount[]> {
@@ -78,9 +91,14 @@ export class TaskRepository implements ITaskRepository {
         return { items, total };
     }
 
-    async findSiblingsInColumn(projectId: string, statusId: string, excludeId?: string): Promise<Task[]> {
+    async findSiblingsInColumn(
+        projectId: string,
+        statusId: string,
+        excludeId?: string,
+        parentId: string | null = null,
+    ): Promise<Task[]> {
         return prisma.task.findMany({
-            where: { projectId, statusId, deletedAt: null, parentId: null,
+            where: { projectId, statusId, deletedAt: null, parentId,
                 ...(excludeId && { id: { not: excludeId } }),
             },
             orderBy: { position: 'asc' },
@@ -106,7 +124,14 @@ export class TaskRepository implements ITaskRepository {
     }
 
     async softDelete(id: string): Promise<void> {
-        await prisma.task.update({ where: { id }, data: { deletedAt: new Date() } });
+        const deletedAt = new Date();
+        await prisma.$transaction([
+            prisma.task.update({ where: { id }, data: { deletedAt } }),
+            prisma.task.updateMany({
+                where: { parentId: id, deletedAt: null },
+                data: { deletedAt },
+            }),
+        ]);
     }
 
     async updatePositions(items: Array<{ id: string; position: number }>): Promise<void> {

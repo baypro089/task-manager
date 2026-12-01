@@ -44,3 +44,9 @@ export const CACHE_KEYS_TASK = {
   listVersion: (projectId: string) => `task:list:version:${projectId}`,
   list: (projectId: string, v: number, hash: string) => `task:list:${projectId}:v${v}:${hash}`,
 } as const;
+
+export const CACHE_TTL_LABEL = { LABEL_LIST: 120 } as const;
+export const CACHE_KEYS_LABEL = {
+  list: (projectId: string) => `label:list:${projectId}`,
+  version: (projectId: string) => `label:list:version:${projectId}`,
+} as const;

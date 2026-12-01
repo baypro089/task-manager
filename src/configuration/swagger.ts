@@ -156,6 +156,17 @@ const options: swaggerJsdoc.Options = {
                         },
                     },
                 },
+                SearchTask: {
+                    allOf: [
+                        { $ref: '#/components/schemas/TaskCard' },
+                        {
+                            type: 'object',
+                            properties: {
+                                rank: { type: 'number' },
+                            },
+                        },
+                    ],
+                },
                 TaskDetail: {
                     allOf: [
                         { $ref: '#/components/schemas/TaskCard' },
@@ -193,6 +204,60 @@ const options: swaggerJsdoc.Options = {
                             },
                         },
                     ],
+                },
+                Comment: {
+                    type: 'object',
+                    properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        taskId: { type: 'string', format: 'uuid' },
+                        content: { type: 'string' },
+                        createdAt: { type: 'string', format: 'date-time' },
+                        updatedAt: { type: 'string', format: 'date-time' },
+                        author: {
+                            type: 'object',
+                            properties: {
+                                id: { type: 'string', format: 'uuid' },
+                                displayName: { type: 'string' },
+                                avatarUrl: { type: 'string', nullable: true },
+                            },
+                        },
+                    },
+                },
+                ActivityLog: {
+                    type: 'object',
+                    properties: {
+                        id: { type: 'string', example: '1' },
+                        taskId: { type: 'string', format: 'uuid' },
+                        action: { type: 'string', example: 'TASK_MOVED' },
+                        description: { type: 'string', example: 'đã chuyển từ "Todo" sang "Doing"' },
+                        metadata: { type: 'object' },
+                        createdAt: { type: 'string', format: 'date-time' },
+                        actor: {
+                            type: 'object',
+                            nullable: true,
+                            properties: {
+                                id: { type: 'string', format: 'uuid' },
+                                displayName: { type: 'string' },
+                                avatarUrl: { type: 'string', nullable: true },
+                            },
+                        },
+                    },
+                    Notification: {
+                        type: 'object',
+                        properties: {
+                            id: { type: 'string', example: '1' },
+                            type: {
+                                type: 'string',
+                                enum: ['TASK_ASSIGNED', 'TASK_COMMENTED', 'TASK_COMPLETED', 'TASK_MENTIONED', 'WORKSPACE_INVITED'],
+                            },
+                            taskId: { type: 'string', format: 'uuid', nullable: true },
+                            projectId: { type: 'string', format: 'uuid', nullable: true },
+                            metadata: { type: 'object' },
+                            description: { type: 'string' },
+                            isRead: { type: 'boolean' },
+                            createdAt: { type: 'string', format: 'date-time' },
+                        },
+                    },
                 },
             },
             securitySchemes: {

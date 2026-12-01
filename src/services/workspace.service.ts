@@ -1,6 +1,6 @@
 import slugify from 'slugify';
 import type { WorkspaceRole } from '@/generated/prisma/client.js';
-import type { IWorkspaceRepository } from '@/repositories/interfaces/workspace.repository.interface.js';
+import type { IWorkspaceRepository } from '@/repositories/interfaces/workspace.interface.repository.js';
 import type { CreateWorkspaceDto } from '@/dtos/workspace.dto.js';
 import type { UpdateWorkspaceDto } from '@/dtos/workspace.dto.js';
 import type { InviteMemberDto } from '@/dtos/workspace.dto.js';
@@ -11,8 +11,10 @@ import { userRepository } from '@/repositories/index.js';
 import { workspaceRepository } from '@/repositories/index.js';
 import { WorkspaceMapper } from '@/mappers/workspace.mapper.js';
 import type { WorkspaceMemberResponse, WorkspaceMemberResponseList, WorkspaceResponse, WorkspaceWithCountsResponseList } from '@/responses/workspace.respone.js';
-import type { IUserRepository } from '@/repositories/interfaces/user.repository.interface.js';
+import type { IUserRepository } from '@/repositories/interfaces/user.interface.repository.js';
 import { CACHE_KEYS_WORKSPACE, CACHE_TTL_WORKSPACE } from '@/configuration/cache.js';
+import { NotificationType } from '@/generated/prisma/client.js';
+import { trackNotification } from '@/utils/notification-tracker.js';
 
 export class WorkspaceService {
     constructor(private workspaceRepo: IWorkspaceRepository, private userRepo: IUserRepository) { }
@@ -91,7 +93,11 @@ export class WorkspaceService {
         });
     }
 
-    async inviteMember(workspaceId: string, dto: InviteMemberDto): Promise<WorkspaceMemberResponse> {
+    async inviteMember(
+        workspaceId: string,
+        inviterId: string,
+        dto: InviteMemberDto,
+    ): Promise<WorkspaceMemberResponse> {
         const invitee = await this.userRepo.findByEmail(dto.email);
         if (!invitee) {
             throw new BadRequestError(`User with email ${dto.email} has not registered yet`);
@@ -107,6 +113,19 @@ export class WorkspaceService {
         );
         const members = await this.workspaceRepo.findMembersByWorkspaceId(workspaceId);
         const found = members.find((m) => m.userId === invitee.id)!;
+
+        const [workspace, inviter] = await Promise.all([
+            this.workspaceRepo.findById(workspaceId),
+            this.userRepo.findById(inviterId),
+        ]);
+        await trackNotification({
+            userId: invitee.id,
+            type: NotificationType.WORKSPACE_INVITED,
+            metadata: {
+                actorName: inviter?.displayName ?? 'Một người dùng',
+                workspaceName: workspace?.name ?? 'Workspace',
+            },
+        });
         return WorkspaceMapper.toMemberResponse(found);
     }
 

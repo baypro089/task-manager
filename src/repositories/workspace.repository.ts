@@ -4,7 +4,7 @@ import type {
     IWorkspaceRepository,
     WorkspaceWithCounts,
     WorkspaceMemberWithUser,
-} from '@/repositories/interfaces/workspace.repository.interface.js';
+} from '@/repositories/interfaces/workspace.interface.repository.js';
 import type { Workspace, WorkspaceMember, WorkspaceRole } from '@/generated/prisma/client.js';
 
 export class WorkspaceRepository implements IWorkspaceRepository {

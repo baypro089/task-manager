@@ -11,6 +11,10 @@ export interface TaskCardResponse {
     counts: { subtasks: number; assignees: number; comments: number };
 }
 
+export interface SubtaskResponse extends TaskCardResponse {
+    parentId: string;
+}
+
 export interface TaskDetailResponse extends TaskCardResponse {
     description: string | null;
     parentId: string | null;

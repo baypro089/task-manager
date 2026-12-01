@@ -58,7 +58,11 @@ export const listMembers = async (req: Request, res: Response, next: NextFunctio
 
 export const inviteMember = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const member = await workspaceService.inviteMember(req.params.workspaceId as string, req.body);
+        const member = await workspaceService.inviteMember(
+            req.params.workspaceId as string,
+            req.user!.id,
+            req.body,
+        );
         res.status(201).json(ok(member));
     } catch (e) {
         next(e);

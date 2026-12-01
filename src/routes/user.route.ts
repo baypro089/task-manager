@@ -50,7 +50,7 @@ const router = Router();
  *                   type: object
  *                   properties:
  *                     page: { type: integer }
- *                     limit: { type: integer }
+ *                     pageSize: { type: integer }
  *                     total: { type: integer }
  *                     totalPages: { type: integer }
  *                     hasNext: { type: boolean }

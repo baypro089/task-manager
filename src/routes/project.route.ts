@@ -7,7 +7,7 @@ import { requireProjectAccess } from '@/middlewares/project-access.middleware.js
 import { createProjectSchema, updateProjectSchema, queryProjectSchema } from '@/dtos/project.dto.js';
 import { createStatusSchema, updateStatusSchema } from '@/dtos/task-status.dto.js';
 import * as ctrl from '@/controllers/project.controller.js';
-import { WorkspaceRole } from '@/generated/prisma/browser.js';
+import { WorkspaceRole } from '@/generated/prisma/client.js';
 
 const router = Router();
 router.use(authenticate);
@@ -64,7 +64,7 @@ router.post(
  *         name: page
  *         schema: { type: integer, default: 1 }
  *       - in: query
- *         name: limit
+ *         name: pageSize
  *         schema: { type: integer, default: 20 }
  *       - in: query
  *         name: includeArchived

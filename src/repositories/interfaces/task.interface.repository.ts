@@ -14,6 +14,7 @@ export interface TaskWithRelations extends Task {
 export interface ITaskRepository {
     findById(id: string): Promise<Task | null>;
     findByIdWithRelations(id: string): Promise<TaskWithRelations | null>;
+    findSubtasks(parentId: string): Promise<TaskWithAssigneeCount[]>;
     findBoard(projectId: string): Promise<TaskWithAssigneeCount[]>;
     findManyByProject(projectId: string, query: {
         statusId?: string;
@@ -23,7 +24,12 @@ export interface ITaskRepository {
         page: number;
         pageSize: number;
     }): Promise<{ items: TaskWithAssigneeCount[]; total: number }>;
-    findSiblingsInColumn(projectId: string, statusId: string, excludeId: string): Promise<Task[]>;
+    findSiblingsInColumn(
+        projectId: string,
+        statusId: string,
+        excludeId?: string,
+        parentId?: string | null,
+    ): Promise<Task[]>;
     create(data: {
         projectId: string;
         statusId: string;

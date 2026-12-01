@@ -34,9 +34,12 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
 
 export const logout = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const refreshToken = req.body.refreshToken;
-        await authService.logout(refreshToken);
-        res.json(ok(null, { message: 'Logged out successfully' }));
+        await authService.logout({
+            accessTokenJti: req.user!.jti,
+            accessTokenExp: req.user!.exp,
+            refreshToken: req.body.refreshToken, // optional
+        });
+        res.json({ success: true, data: { message: 'Logged out successfully' } });
     } catch (error) {
         next(error);
     }

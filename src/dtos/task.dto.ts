@@ -11,6 +11,21 @@ export const createTaskSchema = z.object({
 
 export type CreateTaskDto = z.infer<typeof createTaskSchema>;
 
+export const createSubtaskSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  statusId: z.string().uuid().optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).default('MEDIUM'),
+  dueDate: z.string().datetime().nullable().optional(),
+});
+
+export type CreateSubtaskDto = z.infer<typeof createSubtaskSchema>;
+
+export const demoteTaskSchema = z.object({
+  parentId: z.string().uuid(),
+});
+
+export type DemoteTaskDto = z.infer<typeof demoteTaskSchema>;
+
 export const updateTaskSchema = z
   .object({
     title: z.string().trim().min(1).max(500).optional(),

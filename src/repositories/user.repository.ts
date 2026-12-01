@@ -1,6 +1,6 @@
 import { prisma } from '@/configuration/prisma.js';
 import type { QueryUserDto } from '@/dtos/user.dtos.js';
-import type { IUserRepository } from '@/repositories/interfaces/user.repository.interface.js';
+import type { IUserRepository } from '@/repositories/interfaces/user.interface.repository.js';
 import type { User, Prisma } from '@/generated/prisma/client.js';
 
 export class UserRepository implements IUserRepository {

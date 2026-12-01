@@ -3,7 +3,7 @@ import type { Workspace } from '@/generated/prisma/client.js';
 import type {
     WorkspaceWithCounts,
     WorkspaceMemberWithUser,
-} from '@/repositories/interfaces/workspace.repository.interface.js';
+} from '@/repositories/interfaces/workspace.interface.repository.js';
 import type {
     WorkspaceResponse,
     WorkspaceWithCountsResponse,

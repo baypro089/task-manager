@@ -1,6 +1,6 @@
 import type { CreateUserDto, QueryUserDto, UpdateUserDto } from "@/dtos/user.dtos.js";
 import type { User } from "@/generated/prisma/browser.js";
-import type { IUserRepository } from "@/repositories/interfaces/user.repository.interface.js";
+import type { IUserRepository } from "@/repositories/interfaces/user.interface.repository.js";
 import { BadRequestError, NotFoundError } from "@/utils/errors.js";
 import { hashPassword } from "@/utils/password.js";
 import { UserMapper } from "@/mappers/user.mapper.js";
@@ -14,7 +14,7 @@ export class UserService {
             this.userRepository.findById(id),
         );
         if (!user) throw new NotFoundError('User not found');
-        return UserMapper.toResponse(user as User);
+        return UserMapper.toResponse(user);
     }
 
     async getAllUsers(): Promise<User[]> {

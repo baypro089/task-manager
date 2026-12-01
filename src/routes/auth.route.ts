@@ -163,10 +163,8 @@ router.post('/refresh', refresh);
  *           schema:
  *             type: object
  *             required:
- *               - accessToken
+ *               - refreshToken
  *             properties:
- *               accessToken:
- *                 type: string
  *               refreshToken:
  *                 type: string
  *     responses:
@@ -185,7 +183,7 @@ router.post('/refresh', refresh);
  *       401:
  *         description: Token không hợp lệ hoặc hết hạn
  */
-router.post('/logout', logout);
+router.post('/logout', authenticate, logout);
 
 /**
  * @swagger
