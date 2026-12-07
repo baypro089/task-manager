@@ -60,6 +60,14 @@ function renderDescription(action: string, metadata: Record<string, unknown>): s
                 const m = metadata as ActivityMetadata[typeof ActivityAction.SUBTASK_CREATED];
                 return `đã tạo subtask "${m.subtaskTitle}"`;
             }
+            case ActivityAction.ATTACHMENT_ADDED: {
+                const m = metadata as ActivityMetadata[typeof ActivityAction.ATTACHMENT_ADDED];
+                return `đã đính kèm file "${m.fileName}"`;
+            }
+            case ActivityAction.ATTACHMENT_REMOVED: {
+                const m = metadata as ActivityMetadata[typeof ActivityAction.ATTACHMENT_REMOVED];
+                return `đã xóa đính kèm "${m.fileName}"`;
+            }
             default:
                 return action;   // fallback: hiển thị raw action
         }

@@ -49,6 +49,7 @@ model User {
   comments         Comment[]
   activityLogs     ActivityLog[]     @relation("ActivityLogActor")
   notifications    Notification[]
+  uploadedAttachments Attachment[]  @relation("AttachmentUploader")
 
   @@map("users")
 }
@@ -143,6 +144,7 @@ model Task {
   assignees TaskAssignee[]
   labels    TaskLabel[]
   comments  Comment[]
+  attachments Attachment[]
 
   @@index([projectId, statusId, position])
   @@index([parentId])
@@ -201,6 +203,23 @@ model Comment {
 
   @@index([taskId, createdAt])
   @@map("comments")
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  taskId      String   @map("task_id") @db.Uuid
+  uploadedBy  String?  @map("uploaded_by") @db.Uuid
+  fileName    String   @map("file_name") @db.VarChar(255)
+  fileSize    BigInt   @map("file_size")
+  mimeType    String   @map("mime_type") @db.VarChar(100)
+  storageKey  String   @map("storage_key")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  task          Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedByUser User? @relation("AttachmentUploader", fields: [uploadedBy], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("attachments")
 }
 
 model ActivityLog {

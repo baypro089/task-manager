@@ -53,3 +53,30 @@ export const getMe = async (req: Request, res: Response, next: NextFunction) => 
         next(error);
     }
 };
+
+export const forgotPassword = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        await authService.forgotPassword(req.body.email);
+        res.json(ok({ message: 'Nếu email tồn tại, OTP đã được gửi' }));
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const verifyOtp = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const result = await authService.verifyOtp(req.body.email, req.body.otp);
+        res.json(ok(result));
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const resetPassword = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        await authService.resetPassword(req.body.resetToken, req.body.newPassword);
+        res.status(204).send();
+    } catch (error) {
+        next(error);
+    }
+};

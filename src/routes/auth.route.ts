@@ -1,8 +1,11 @@
 import { Router } from 'express';
-import { register, login, refresh, logout, getMe } from '@/controllers/auth.controller.js';
+import { register, login, refresh, logout, getMe, forgotPassword, verifyOtp, resetPassword } from '@/controllers/auth.controller.js';
 import { validate } from '@/middlewares/validate.middleware.js';
 import { registerSchema } from '@/dtos/register.dto.js';
 import { loginSchema } from '@/dtos/login.dto.js'; // Cần tạo thêm loginSchema tương tự
+import { forgotPasswordSchema } from '@/dtos/forgot-password.dto.js';
+import { verifyOtpSchema } from '@/dtos/verify-otp.dto.js';
+import { resetPasswordSchema } from '@/dtos/reset-password.dto.js';
 import { authenticate } from '@/middlewares/auth.middleware.js';
 
 const router = Router();
@@ -108,6 +111,80 @@ router.post('/register', validate(registerSchema), register);
  *         description: Sai thông tin đăng nhập
  */
 router.post('/login', validate(loginSchema), login);
+
+/**
+ * @swagger
+ * /auth/forgot-password:
+ *   post:
+ *     summary: Gửi OTP đặt lại mật khẩu qua email
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, format: email }
+ *     responses:
+ *       200:
+ *         description: Luôn trả phản hồi chung để tránh email enumeration
+ *       400:
+ *         description: Vượt quá giới hạn gửi OTP
+ */
+router.post('/forgot-password', validate(forgotPasswordSchema), forgotPassword);
+
+/**
+ * @swagger
+ * /auth/verify-otp:
+ *   post:
+ *     summary: Xác thực OTP và nhận reset token
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, otp]
+ *             properties:
+ *               email: { type: string, format: email }
+ *               otp: { type: string, pattern: '^\\d{6}$', example: '123456' }
+ *     responses:
+ *       200:
+ *         description: OTP hợp lệ, trả reset token dùng một lần
+ *       400:
+ *         description: OTP không hợp lệ, hết hạn hoặc vượt quá số lần thử
+ */
+router.post('/verify-otp', validate(verifyOtpSchema), verifyOtp);
+
+/**
+ * @swagger
+ * /auth/reset-password:
+ *   post:
+ *     summary: Đặt mật khẩu mới bằng reset token
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [resetToken, newPassword]
+ *             properties:
+ *               resetToken: { type: string, format: uuid }
+ *               newPassword: { type: string, minLength: 8, maxLength: 72 }
+ *     responses:
+ *       204:
+ *         description: Đổi mật khẩu thành công; các refresh token đã bị thu hồi
+ *       400:
+ *         description: Reset token không hợp lệ hoặc đã hết hạn
+ */
+router.post('/reset-password', validate(resetPasswordSchema), resetPassword);
 
 /**
  * @swagger

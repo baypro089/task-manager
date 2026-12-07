@@ -1,7 +1,8 @@
-import { deleteUser, getUserById, listUsers, updateUser } from "@/controllers/user.controller.js";
+import { deleteUser, getAvatar, getUserById, listUsers, updateUser } from "@/controllers/user.controller.js";
 import { queryUserSchema, updateUserSchema } from "@/dtos/user.dtos.js";
 import { authenticate } from "@/middlewares/auth.middleware.js";
 import { validate } from "@/middlewares/validate.middleware.js";
+import { uploadAvatarSingle } from "@/configuration/upload.js";
 import { Router } from "express";
 
 const router = Router();
@@ -102,13 +103,55 @@ router.get('/:id', authenticate, getUserById);
  *               displayName: { type: string }
  *               avatarUrl: { type: string, nullable: true }
  *               isActive: { type: boolean }
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               displayName: { type: string }
+ *               avatarUrl: { type: string }
+ *               isActive: { type: boolean }
+ *               avatar: { type: string, format: binary }
  *     responses:
  *       200:
  *         description: Cập nhật thành công
  *       404:
  *         description: Không tìm thấy
  */
-router.patch('/:id', authenticate, validate(updateUserSchema), updateUser);
+router.patch('/:id', authenticate, uploadAvatarSingle, validate(updateUserSchema), updateUser);
+
+/**
+ * @swagger
+ * /users/{id}/avatar/{fileName}:
+ *   get:
+ *     summary: Tải avatar hiện tại của user
+ *     tags: [Users]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: fileName
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Avatar image
+ *         content:
+ *           image/jpeg:
+ *             schema: { type: string, format: binary }
+ *           image/png:
+ *             schema: { type: string, format: binary }
+ *           image/gif:
+ *             schema: { type: string, format: binary }
+ *           image/webp:
+ *             schema: { type: string, format: binary }
+ *       404:
+ *         description: Avatar not found
+ */
+router.get('/:id/avatar/:fileName', authenticate, getAvatar);
 
 /**
  * @swagger

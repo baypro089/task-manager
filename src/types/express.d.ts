@@ -1,4 +1,4 @@
-import type { WorkspaceMember, Project, Task, Comment } from '@/generated/prisma/client.js';
+import type { WorkspaceMember, Project, Task, Comment, Attachment } from '@/generated/prisma/client.js';
 
 declare global {
   namespace Express {
@@ -12,6 +12,7 @@ declare global {
       project?: Project;
       task?: Task;
       comment?: Comment;
+      attachment?: Attachment;
     }
   }
 }

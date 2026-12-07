@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanFromQueryDefault } from '@/utils/zod-helpers.js';
 
 export const createProjectSchema = z.object({
     name: z.string().trim().min(1).max(200),
@@ -21,7 +22,7 @@ export type UpdateProjectDto = z.infer<typeof updateProjectSchema>;
 export const queryProjectSchema = z.object({
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
-    includeArchived: z.coerce.boolean().default(false),
+    includeArchived: booleanFromQueryDefault(false),
 });
 
 export type QueryProjectDto = z.infer<typeof queryProjectSchema>;

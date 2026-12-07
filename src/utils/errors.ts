@@ -1,4 +1,3 @@
-// src/utils/errors.ts
 export class AppError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -28,4 +27,8 @@ export class NotFoundError extends AppError {
 
 export class ConflictError extends AppError {
   constructor(message = 'Conflict') { super(409, message, 'CONFLICT'); }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service unavailable') { super(503, message, 'SERVICE_UNAVAILABLE'); }
 }

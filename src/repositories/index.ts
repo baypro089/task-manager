@@ -8,6 +8,7 @@ import { CommentRepository } from './comment.repository.js';
 import { ActivityLogRepository } from './activity-log.repository.js';
 import { SearchRepository } from './search.repository.js';
 import { NotificationRepository } from './notification.repository.js';
+import { AttachmentRepository } from './attachment.repository.js';
 
 export const userRepository = new UserRepository();
 export const workspaceRepository = new WorkspaceRepository();
@@ -19,3 +20,4 @@ export const commentRepository = new CommentRepository();
 export const activityLogRepository = new ActivityLogRepository();
 export const searchRepository = new SearchRepository();
 export const notificationRepository = new NotificationRepository();
+export const attachmentRepository = new AttachmentRepository();

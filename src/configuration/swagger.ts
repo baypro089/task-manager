@@ -223,6 +223,42 @@ const options: swaggerJsdoc.Options = {
                         },
                     },
                 },
+                Attachment: {
+                    type: 'object',
+                    required: ['id', 'taskId', 'fileName', 'fileSize', 'mimeType', 'downloadUrl', 'createdAt'],
+                    properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        taskId: { type: 'string', format: 'uuid' },
+                        fileName: { type: 'string' },
+                        fileSize: { type: 'integer', format: 'int64' },
+                        mimeType: { type: 'string' },
+                        downloadUrl: { type: 'string' },
+                        createdAt: { type: 'string', format: 'date-time' },
+                        uploadedBy: {
+                            type: 'object',
+                            nullable: true,
+                            properties: {
+                                id: { type: 'string', format: 'uuid' },
+                                displayName: { type: 'string' },
+                            },
+                        },
+                    },
+                },
+                AttachmentPage: {
+                    type: 'object',
+                    properties: {
+                        data: {
+                            type: 'array',
+                            items: { $ref: '#/components/schemas/Attachment' },
+                        },
+                        total: { type: 'integer' },
+                        page: { type: 'integer' },
+                        pageSize: { type: 'integer' },
+                        totalPages: { type: 'integer' },
+                        previousPage: { type: 'boolean' },
+                        nextPage: { type: 'boolean' },
+                    },
+                },
                 ActivityLog: {
                     type: 'object',
                     properties: {

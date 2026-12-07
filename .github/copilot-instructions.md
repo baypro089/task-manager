@@ -2,7 +2,6 @@
 
 Đặt file này tại `.github/copilot-instructions.md` ở thư mục gốc dự án. GitHub Copilot sẽ tự động đọc file này trong mọi prompt, giúp sinh code đúng chuẩn dự án thay vì code generic.
 
-```markdown
 # Copilot Instructions — Task Manager App
 
 ## 🎯 Mục đích
@@ -39,7 +38,7 @@ Route → Middleware → Controller → Service → Repository → Prisma → DB
 | :--- | :--- | :--- |
 | **Route** | Định nghĩa URL, mount middleware, Swagger JSDoc | Chứa logic, gọi Service trực tiếp |
 | **Middleware** | Auth, validate Zod, resolve resource + permission coarse-grained | Chứa business rule phức tạp |
-| **Controller** | Nhận `req/res`, gọi Service, bọc `ok()`/`fail()` | Chứa logic, query DB, gọi Repository |
+| **Controller** | Nhận `req/res`, gọi Service, bọc success bằng `ok()`; chuyển lỗi qua `next(error)` | Chứa logic, query DB, gọi Repository |
 | **Service** | Business rules, permission fine-grained, cache, gọi Mapper | Biết Express (`req/res`), trả raw Prisma model |
 | **Repository** | Query Prisma, trả **raw model** | Biết HTTP, biết Mapper, chứa business rule |
 | **Mapper** | Pure function `Model → ResponseDTO` | `async`, query DB, side effect |
@@ -51,28 +50,118 @@ Route → Middleware → Controller → Service → Repository → Prisma → DB
 
 ```
 src/
-  config/           # env.ts, prisma.ts, redis.ts, cache.config.ts, swagger.ts
-  controllers/<module>/<module>.controller.ts
-  routes/<module>/<module>.route.ts
-  services/<module>/<module>.service.ts
-  repositories/<module>/<module>.repository.ts
-  repositories/index.ts          # Export singleton instances (DI thủ công)
-  interfaces/<module>/<module>.repository.interface.ts
-  dtos/<module>/*.dto.ts         # Zod schemas — INPUT
-  responses/common/api-response.ts
-  responses/<module>.response.ts # Response DTOs — OUTPUT
+  configuration/                 # env.ts, prisma.ts, redis.ts, cache.ts, swagger.ts
+  constants/
+  controllers/<module>.controller.ts
+  dtos/<module>.dto.ts           # Zod schemas — INPUT
+  gateways/                      # Notification gateway interface + adapters
   mappers/<module>.mapper.ts
   middlewares/
+  repositories/
+    interfaces/<module>.interface.repository.ts
+    <module>.repository.ts
+    index.ts                     # Export repository singletons
+  responses/common/api.response.ts
+  responses/<module>.response.ts # Response DTOs — OUTPUT
+  routes/<module>.route.ts
+  services/<module>.service.ts
+  services/storage/              # Storage interface + adapters
+  types/
   utils/
-  types/express.d.ts
   app.ts
   server.ts
 ```
+
+Module files are currently flat, not nested by module. Configuration lives in
+`src/configuration/`; repository interfaces live in `src/repositories/interfaces/`.
+Use these existing locations for new work. This file is the project's coding
+reference: follow its intended conventions rather than copying an older
+implementation that conflicts with them.
 
 **Phân biệt 3 loại "DTO-like":**
 - `dtos/` = **input** → Zod schema, có `.parse()`
 - `responses/` = **output** → TS interface, không runtime
 - `mappers/` = **chuyển đổi** → pure function
+
+## 🧭 Pattern thực tế trong repository
+
+### Imports, generated Prisma và dependency wiring
+- Dùng alias `@/` cho import từ `src/` (ví dụ `@/services/task.service.js`); mọi import ESM vẫn có đuôi `.js`.
+- Prisma types/client được import từ `@/generated/prisma/client.js`. Chỉ `src/configuration/prisma.ts` tạo `PrismaClient`, dùng `PrismaPg` và export singleton `prisma`.
+- Repository gọi Prisma singleton; Service dùng repository interface; cuối service file export singleton được tạo từ repository singleton(s). Không khởi tạo Prisma/Redis client ở module nghiệp vụ.
+- Repository interface hiện đặt cạnh repository trong `src/repositories/interfaces/`. Các kiểu kết quả có relation/include (ví dụ `TaskWithRelations`) khai báo ở đó, không ép kiểu bằng `as any`.
+
+### Luồng request chuẩn
+1. Mount router dưới `/api/v1`; gọi `router.use(authenticate)` cho router cần đăng nhập.
+2. Từng route theo thứ tự: resolve resource/access middleware → `validate(schema, 'body' | 'query' | 'params')` nếu có input → controller. Middleware access gắn resource/member vào `req`; middleware validate parse Zod đúng một lần.
+3. Route có JSDoc Swagger; route tĩnh đặt trước route động nếu có thể va chạm. Tránh khai báo cùng một method/path hai lần.
+4. Controller chỉ lấy dữ liệu từ request, gọi Service, trả `ok(...)` và chuyển exception bằng `next(error)`. Dùng `res.status(201).json(ok(result))` khi tạo, `res.json(ok(result))` khi đọc/cập nhật, và status `204` khi endpoint không có response body. Không tự tạo response error trong controller.
+5. `errorHandler` cuối cùng chuyển `AppError` thành `fail(message, code)`; lỗi ngoài dự kiến được log và trả lỗi 500 (không lộ chi tiết khi production). Dùng `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError` hoặc `ServiceUnavailableError`, không ném `Error` thường cho lỗi nghiệp vụ.
+
+Response envelope là `{ success: true, data, meta? }` hoặc `{ success: false, message, code?, errors? }`. Paginated service response theo `PageResult<T>`:
+
+```typescript
+{
+  data: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  previousPage: boolean;
+  nextPage: boolean;
+}
+```
+
+Trả qua `ok(pageResult)`; chỉ truyền `meta` riêng khi endpoint thực sự dùng metadata bổ sung, không bọc lại thành `items`/`pagination`.
+
+### Service, Repository và Mapper
+- Service nhận DTO đã validate; không parse Zod lại. Khi có trên hai input định danh/điều khiển, gom chúng vào một `params` object để tránh nhầm thứ tự.
+- Service thực hiện business rules và permission fine-grained; middleware chịu trách nhiệm xác thực và coarse-grained role/resource access. Không đưa `Request`/`Response` vào Service.
+- Repository chỉ truy vấn DB và trả raw Prisma model hoặc kiểu include đã khai báo; không map response và không quyết định permission.
+- Mapper là hàm đồng bộ, thuần; timestamp thành ISO string, BigInt ID thành string, `_count` chuyển thành `counts`, không trả field nhạy cảm. Tạo mapper riêng cho từng Prisma include shape và hàm `*List` tương ứng.
+- Cache response DTO/page đã map, không cache raw Prisma model. Đặt mapper bên trong callback `getOrSet`, để cache miss và hit cùng trả một response shape.
+- Mutation phải invalidate tất cả cache/detail/list/board bị ảnh hưởng sau khi DB write thành công. Nếu mutation đổi project/status/parent, invalidate cả scope nguồn và đích khi liên quan.
+
+Ví dụ service theo pattern:
+
+```typescript
+async getTask(taskId: string): Promise<TaskDetailResponse> {
+  return cacheService.getOrSet(
+    CACHE_KEYS_TASK.detail(taskId),
+    CACHE_TTL_TASK.DETAIL,
+    async () => {
+      const task = await this.taskRepository.findByIdWithRelations(taskId);
+      if (!task) throw new NotFoundError('Task not found');
+      return TaskMapper.toDetail(task);
+    },
+  );
+}
+```
+
+Repository list query tạo một `Prisma.*WhereInput`, dùng cùng `where` cho `findMany` và `count`; dùng `$transaction` khi cần kết quả list/count nhất quán. Pagination nhận `skip = (page - 1) * pageSize` và `take = pageSize`. Search text thường dùng `contains` với `mode: 'insensitive'`; thêm điều kiện filter bằng conditional spread để bỏ qua giá trị không được cung cấp.
+
+### Cache
+- Dùng `cacheService` và key/TTL constants trong `src/configuration/cache.ts`; không tự ghép key/TTL rải rác trong controller hoặc repository.
+- Hiện có detail/list/search TTL theo module; task board dùng 30s, task detail 120s, task list 30s. Luôn dùng constant của resource đang sửa thay vì áp một TTL chung.
+- List key có scope + version + hash query khi các filter khác nhau phải có cache riêng. Sau write tăng version qua `bumpVersion`; không dùng Redis `KEYS`/`SCAN` để invalidation.
+- Cache Redis dùng JSON serialization; chỉ cache giá trị JSON-compatible (response DTOs). BigInt/Date cần được chuyển đổi trong Mapper trước khi ghi cache.
+
+### Auth, permission và side effects
+- `authenticate` gắn `req.user` gồm `id`, `jti`, `exp`; các middleware access resolve resource và gắn `req.project`, `req.task`, `req.workspaceMember` khi cần. Không giả định Prisma relation đã load nếu repository query không include nó.
+- Workspace roles: `OWNER`, `ADMIN`, `MEMBER`, `VIEWER`. Middleware chặn coarse-grained access; Service kiểm tra quyền theo creator/uploader/assignee khi rule phụ thuộc dữ liệu nghiệp vụ.
+- Activity log / notification không được làm thất bại mutation chính. Dùng `trackActivity()` / `trackNotification()` cho best-effort side effect; helper tự log lỗi. Không gọi các service này trực tiếp từ controller.
+- Password hash/compare qua helper trong `src/utils/password.ts`; token signing/verification qua `src/utils/jwt.ts`; session blacklist/refresh rotation dùng các service auth hiện có, không tự lưu token thay thế ở controller.
+
+### Storage, notifications realtime và app lifecycle
+- File upload xử lý qua middleware upload và Service; dùng `IStorageService` abstraction, không thao tác filesystem trong controller. Tạo storage key ngẫu nhiên, lưu metadata trong DB, và nếu DB write lỗi sau upload thì cố xóa file mồ côi rồi vẫn ném lỗi gốc. Tên hiển thị và tên storage phải được xử lý riêng.
+- Notification được lưu qua repository/service; realtime emit đi qua `INotificationGateway`. Dùng registry và adapter (Socket.IO/Noop), không import Socket.IO trực tiếp vào domain Service.
+- HTTP app khai báo middleware/routes ở `src/app.ts`; Socket.IO, gateway và HTTP server được kết nối trong `src/server.ts`, nơi xử lý graceful shutdown. Route API mount ở `/api/v1`, Swagger ở `/api-docs`, health check ở `/health`.
+
+### Validation và kiểm tra
+- Input schema đặt trong `src/dtos/`, export cả schema và `z.infer<typeof schema>`. Dùng `z.coerce` cho query numeric, helper hiện có cho query boolean, `.nullable().optional()` khi cần phân biệt null với không gửi, và `.refine()` cho update cần ít nhất một field.
+- Unit test dùng Vitest qua `npm test` / `npm run test:unit`; hiện suite được giới hạn ở `tests/unit/`. Đã có tests cho AuthService và user avatar workflows, user mapper/DTO, refresh-token/blacklist services, OTP/rate-limit services và JWT helpers. Auth/user service tests mock repository và external services để không cần database, Redis hoặc SMTP thật.
+- Chưa có Supertest, test database/Redis riêng hoặc CI workflow cho integration tests. Chỉ đề xuất thêm các phần này khi task cần HTTP/DB/Redis integration; không chạy tests trong `tests/integration/` cho tới khi có test case thực sự.
+- Sau thay đổi TypeScript chạy `npm run build`; chạy ESLint cho file liên quan nếu cần, và `git diff --check`. Không giả định `npx tsc --noEmit` là script chuẩn của dự án.
 
 ---
 
@@ -92,18 +181,18 @@ import app from './app';
 ### 2. Prisma 7 — import từ `generated/prisma`
 ```typescript
 // ✅
-import { PrismaClient } from '../../generated/prisma/client.js';
+import { PrismaClient } from '@/generated/prisma/client.js';
 
 // ❌
 import { PrismaClient } from '@prisma/client';
 ```
-Prisma Client khởi tạo qua singleton ở `src/config/prisma.ts` với `PrismaPg` adapter. **Không** `new PrismaClient()` rải rác.
+Prisma Client khởi tạo qua singleton ở `src/configuration/prisma.ts` với `PrismaPg` adapter. **Không** `new PrismaClient()` rải rác.
 
 ### 3. Response shape chuẩn
 Mọi response đều dùng `ok()` / `fail()` từ `src/responses/common/api-response.ts`:
 ```typescript
 res.status(201).json(ok(data));
-res.json(ok(items, { total, page, limit, totalPages }));
+res.json(ok(pageResult));
 // Lỗi: errorHandler middleware tự gọi fail()
 ```
 
@@ -146,6 +235,7 @@ return WorkspaceMapper.toResponse(ws);
 ```typescript
 await cacheService.bumpVersion(`task:list:version:${projectId}`);
 ```
+Luôn dùng TTL/key constants trong `src/configuration/cache.ts`; cache response đã map, không cache Prisma model.
 
 ### 8. Validate input — 1 lần ở middleware, KHÔNG parse lại trong Service
 Service signature dùng DTO type (`data: UpdateUserDto`), tin tưởng dữ liệu đã validated.
@@ -320,12 +410,13 @@ Controller **có thể** dùng `req.user.jti` và `req.user.exp` (VD: logout c�
 ```
 
 ### TTL convention
-| Resource | TTL |
+| Resource | TTL guidance |
 | :--- | :--- |
-| Detail | 300s (5m) |
-| List | 60s |
-| Board (kanban) | 30s |
-| Search | 30s |
+| Detail / list / search | Use the resource constants in `src/configuration/cache.ts` |
+| Task detail | 120s |
+| Task list | 30s |
+| Task board (kanban) | 30s |
+| Search | 30s where configured |
 
 ### Khi nào invalidate
 - **Create/Update/Delete** → `bumpVersion` list + `del` detail.
@@ -339,18 +430,16 @@ Controller **có thể** dùng `req.user.jti` và `req.user.exp` (VD: logout c�
 ### Response shape
 ```typescript
 return {
-  items: [...],
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    hasNext: boolean;
-    hasPrev: boolean;
-  },
+  data: [...],
+  total: number,
+  page: number,
+  pageSize: number,
+  totalPages: number,
+  previousPage: boolean,
+  nextPage: boolean,
 };
 ```
-Controller: `res.json(ok(items, { total, page, limit, totalPages }))`.
+Controller: `res.json(ok(pageResult))`.
 
 ### Repository query
 ```typescript
@@ -402,14 +491,14 @@ const [items, total] = await prisma.$transaction([
 Khi user yêu cầu "làm module X", Copilot phải sinh **đúng 9 bước** theo thứ tự:
 
 1. **Prisma schema** — thêm model + quan hệ, `@@map`, `@@index`, `@db.Uuid`, `@db.Timestamptz`.
-2. **DTOs** — `src/dtos/<x>/{create,update,query}-<x>.dto.ts` (Zod).
-3. **Interface Repository** — `src/interfaces/<x>/<x>.repository.interface.ts`.
-4. **Repository** — `src/repositories/<x>/<x>.repository.ts` + export singleton ở `repositories/index.ts`.
+2. **DTOs** — thêm schema/type vào `src/dtos/<x>.dto.ts` (Zod).
+3. **Interface Repository** — `src/repositories/interfaces/<x>.interface.repository.ts`.
+4. **Repository** — `src/repositories/<x>.repository.ts` + export singleton ở `src/repositories/index.ts`.
 5. **Response DTO** — `src/responses/<x>.response.ts`.
 6. **Mapper** — `src/mappers/<x>.mapper.ts` (`toResponse`, `to*List`).
-7. **Service** — `src/services/<x>/<x>.service.ts` (cache + Mapper + business rule).
-8. **Controller** — `src/controllers/<x>/<x>.controller.ts` (`ok()`/`fail()`).
-9. **Route + Swagger** — `src/routes/<x>/<x>.route.ts` + thêm schema vào `src/config/swagger.ts` + mount vào `routes/index.ts`.
+7. **Service** — `src/services/<x>.service.ts` (cache + Mapper + business rule).
+8. **Controller** — `src/controllers/<x>.controller.ts` (`ok()`; errors via `next()`).
+9. **Route + Swagger** — `src/routes/<x>.route.ts` + cập nhật `src/configuration/swagger.ts` nếu cần + mount vào `src/routes/index.ts`.
 
 **Bỏ bước nào = nợ kỹ thuật.** Không được gộp bước, không được nhảy bước.
 
@@ -419,12 +508,12 @@ Khi user yêu cầu "làm module X", Copilot phải sinh **đúng 9 bước** th
 
 | Loại | Cách | Tool |
 | :--- | :--- | :--- |
-| **Mapper** | Pure function → input giả → output DTO | Vitest/Jest |
-| **Service** | Fake Repository (implement interface) | Vitest/Jest |
-| **Controller** | `supertest` import `app` (không `listen`) | supertest |
-| **Cache** | Gọi 2 lần, assert không query Prisma lần 2 | spy Prisma |
+| **Mapper** | Pure function → input giả → output DTO | Vitest (`npm test`) |
+| **Service** | Fake Repository/module mocks; không cần DB cho unit tests | Vitest (`npm test`) |
+| **Controller** | Import `app` (không `listen`) | Supertest chưa được cài; chỉ thêm khi task cần HTTP integration |
+| **Cache** | Test behavior cache; unit mock hoặc integration với Redis test riêng | Vitest; Redis integration chưa được cấu hình |
 
-**Không** test bằng cách start server thật + query DB thật (trừ e2e).
+Hiện `npm test` chỉ chạy `tests/unit/**/*.test.ts`. `tests/integration/health.test.ts` đang rỗng và không được include. Không giả định Supertest, test database/Redis hoặc CI đã được cấu hình.
 
 ---
 
@@ -434,7 +523,7 @@ Khi user yêu cầu "làm module X", Copilot phải sinh **đúng 9 bước** th
 - Redis: `localhost:6379`.
 - pgAdmin: `localhost:5050` — hostname kết nối là **`postgres`**, không phải `localhost`.
 - Migration: `npx prisma migrate dev --name <name>`.
-- Prisma Client khởi tạo qua `src/config/prisma.ts` (adapter + singleton) — **không** khởi tạo lại.
+- Prisma Client khởi tạo qua `src/configuration/prisma.ts` (adapter + singleton) — **không** khởi tạo lại.
 
 ---
 
@@ -493,6 +582,5 @@ Copilot phải:
 - **Có** `try/catch` + `next(error)` trong mọi controller method.
 - **Có** `export const xxxService = new XxxService(xxxRepository)` ở cuối service file.
 - **Có** type `Promise<XxxResponse>` cho service return (không `Promise<any>`).
-```
 
 ---

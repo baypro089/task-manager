@@ -8,8 +8,8 @@ import taskAssigneeRoutes from './task-assignee.route.js';
 import labelRoutes from './label.route.js';
 import commentRoutes from './comment.route.js';
 import activityLogRoutes from './activity-log.route.js';
-import searchRoutes from './search.route.js';
 import notificationRoutes from './notification.route.js';
+import attachmentRoutes from './attachment.route.js';
 
 const router = Router();
 
@@ -22,7 +22,7 @@ router.use('/', taskAssigneeRoutes);
 router.use('/', labelRoutes);
 router.use('/', commentRoutes);
 router.use('/', activityLogRoutes);
-router.use('/', searchRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/', attachmentRoutes);
 
 export default router;

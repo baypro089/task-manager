@@ -1,3 +1,4 @@
+import { booleanFromQueryOptional } from '@/utils/zod-helpers.js';
 import { z } from 'zod';
 
 export const createUserSchema = z.object({
@@ -12,7 +13,10 @@ export type CreateUserDto = z.infer<typeof createUserSchema>
 export const updateUserSchema = z.object({
   displayName: z.string().min(1).max(100).optional(),
   avatarUrl: z.string().url().optional(),
-  isActive: z.boolean().optional(),
+  isActive: z.union([
+    z.boolean(),
+    z.enum(['true', 'false']).transform((value) => value === 'true'),
+  ]).optional(),
 });
 export type UpdateUserDto = z.infer<typeof updateUserSchema>;
 
@@ -22,7 +26,7 @@ export const queryUserSchema = z.object({
   search: z.string().trim().optional(),
   sortBy: z.enum(['createdAt', 'email', 'displayName']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
-  isActive: z.coerce.boolean().optional(),
+  isActive: booleanFromQueryOptional(),
 });
 
 export type QueryUserDto = z.infer<typeof queryUserSchema>;

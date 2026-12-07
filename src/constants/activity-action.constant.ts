@@ -12,6 +12,8 @@ export const ActivityAction = {
     COMMENT_ADDED: 'COMMENT_ADDED',
     COMMENT_DELETED: 'COMMENT_DELETED',
     SUBTASK_CREATED: 'SUBTASK_CREATED',
+    ATTACHMENT_ADDED: 'ATTACHMENT_ADDED',
+    ATTACHMENT_REMOVED: 'ATTACHMENT_REMOVED',
 } as const;
 
 export type ActivityAction = (typeof ActivityAction)[keyof typeof ActivityAction];
@@ -35,4 +37,6 @@ export type ActivityMetadata = {
     [ActivityAction.COMMENT_ADDED]: { commentId: string; preview: string };
     [ActivityAction.COMMENT_DELETED]: { commentId: string };
     [ActivityAction.SUBTASK_CREATED]: { subtaskId: string; subtaskTitle: string };
+    [ActivityAction.ATTACHMENT_ADDED]: { attachmentId: string; fileName: string; fileSize: number };
+    [ActivityAction.ATTACHMENT_REMOVED]: { attachmentId: string; fileName: string };
 };

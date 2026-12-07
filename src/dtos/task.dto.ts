@@ -1,3 +1,4 @@
+import { booleanFromQueryDefault } from '@/utils/zod-helpers.js';
 import { z } from 'zod';
 
 export const createTaskSchema = z.object({
@@ -55,7 +56,7 @@ export const queryTaskSchema = z.object({
   statusId: z.string().uuid().optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
   search: z.string().trim().optional(),
-  includeSubtasks: z.coerce.boolean().default(false),
+  includeSubtasks: booleanFromQueryDefault(false),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });

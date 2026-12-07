@@ -5,7 +5,10 @@ import { signAccessToken, signRefreshToken, verifyToken } from '../../utils/jwt.
 import { comparePassword, hashPassword } from '@/utils/password.js';
 import { userRepository } from '@/repositories/index.js';
 import type { RegisterDto } from '@/dtos/register.dto.js';
-import { BadRequestError, UnauthorizedError } from '@/utils/errors.js';
+import { BadRequestError, ConflictError, UnauthorizedError } from '@/utils/errors.js';
+import { mailService } from '@/services/mail.service.js';
+import { otpRateLimitService } from './otp-rate-limit.service.js';
+import { otpService } from './otp.service.js';
 
 export class AuthService {
 
@@ -42,7 +45,7 @@ export class AuthService {
      */
     async register(dto: RegisterDto) {
         const existingUser = await userRepository.findByEmail(dto.email);
-        if (existingUser) throw new Error('Email already in use');
+        if (existingUser) throw new ConflictError('Email already in use');
 
         const user = await userRepository.create({
             email: dto.email,
@@ -73,17 +76,17 @@ export class AuthService {
         try {
             payload = verifyToken(refreshToken);
         } catch {
-            throw new Error('Invalid refresh token');
+            throw new UnauthorizedError('Invalid refresh token');
         }
 
-        if (payload.type !== 'refresh') throw new Error('Invalid token type');
+        if (payload.type !== 'refresh') throw new UnauthorizedError('Invalid token type');
 
         const storedUserId = await refreshTokenService.verify(payload.jti);
         if (!storedUserId) {
             // Token không tồn tại → có thể đã bị rotation hoặc bị đánh cắp
             // Revoke toàn bộ session của user này để an toàn
             await refreshTokenService.revokeAll(payload.sub);
-            throw new Error('Refresh token reuse detected. All sessions revoked.');
+            throw new UnauthorizedError('Refresh token reuse detected. All sessions revoked.');
         }
 
         // Rotation: xóa token cũ, cấp token mới
@@ -123,6 +126,60 @@ export class AuthService {
                 // Refresh token invalid/hết hạn → bỏ qua (vẫn coi là logout thành công)
             }
         }
+    }
+
+    async forgotPassword(email: string): Promise<void> {
+        const allowed = await otpRateLimitService.check(email, 'forgot', 3, 300);
+        if (!allowed) {
+            throw new BadRequestError('Quá nhiều yêu cầu, vui lòng thử lại sau');
+        }
+
+        const user = await userRepository.findByEmail(email);
+        if (!user) return;
+
+        const otp = await otpService.generateOtp(email);
+        try {
+            await mailService.sendOtpEmail(email, otp);
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : 'Unknown mail delivery error';
+            console.error('Failed to send password reset OTP email:', reason);
+        }
+    }
+
+    async verifyOtp(email: string, otp: string): Promise<{ resetToken: string }> {
+        const allowed = await otpRateLimitService.check(email, 'verify', 5, 300);
+        if (!allowed) {
+            throw new BadRequestError('Quá nhiều lần thử, vui lòng yêu cầu mã OTP mới');
+        }
+
+        const valid = await otpService.verifyOtp(email, otp);
+        if (!valid) {
+            throw new BadRequestError('OTP không hợp lệ hoặc đã hết hạn');
+        }
+
+        const user = await userRepository.findByEmail(email);
+        if (!user) {
+            throw new BadRequestError('OTP không hợp lệ hoặc đã hết hạn');
+        }
+
+        const resetToken = await otpService.generateResetToken(email);
+        return { resetToken };
+    }
+
+    async resetPassword(resetToken: string, newPassword: string): Promise<void> {
+        const email = await otpService.consumeResetToken(resetToken);
+        if (!email) {
+            throw new BadRequestError('Reset token không hợp lệ hoặc đã hết hạn');
+        }
+
+        const user = await userRepository.findByEmail(email);
+        if (!user) {
+            throw new BadRequestError('Reset token không hợp lệ hoặc đã hết hạn');
+        }
+
+        const passwordHash = await hashPassword(newPassword);
+        await userRepository.update(user.id, { passwordHash });
+        await refreshTokenService.revokeAll(user.id);
     }
 }
 
